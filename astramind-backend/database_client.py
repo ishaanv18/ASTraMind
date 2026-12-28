@@ -179,7 +179,7 @@ class DatabaseClient:
             )
             logger.info("DatabaseClient: PRODUCTION mode (Neon Postgres)")
         else:
-            db_url = "sqlite+aiosqlite:///./astramind.db"
+            db_url = settings.DATABASE_URL
             self.engine = create_async_engine(
                 db_url,
                 connect_args={"check_same_thread": False},
