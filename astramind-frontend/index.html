@@ -4,7 +4,15 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>astramind-frontend</title>
+    <meta name="description" content="ASTraMind parses a repository into syntax trees, stores it as vectors, and answers questions about it with the files that prove the answer." />
+    <title>ASTraMind: ask your codebase</title>
+    <script>
+      try {
+        const t = localStorage.getItem('astramind-theme');
+        const night = t ? t === 'night' : matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.dataset.theme = night ? 'night' : 'day';
+      } catch { document.documentElement.dataset.theme = 'day'; }
+    </script>
   </head>
   <body>
     <div id="root"></div>

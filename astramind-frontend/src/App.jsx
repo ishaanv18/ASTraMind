@@ -1,61 +1,55 @@
-import React from 'react';
-import { Routes, Route } from 'react-router-dom';
-import Layout from './components/Layout';
-import ProtectedRoute from './components/ProtectedRoute';
-import Home from './pages/Home';
-import Search from './pages/Search';
-import Debug from './pages/Debug';
-import Diff from './pages/Diff';
-import Deps from './pages/Deps';
-import Architecture from './pages/Architecture';
-import Security from './pages/Security';
-import Tests from './pages/Tests';
-import Review from './pages/Review';
-import Onboarding from './pages/Onboarding';
-import NLQuery from './pages/NLQuery';
-import PairProgrammer from './pages/PairProgrammer';
-import ADR from './pages/ADR';
-import Commits from './pages/Commits';
-import Timemachine from './pages/Timemachine';
-import Trends from './pages/Trends';
-import DashboardHome from './pages/DashboardHome';
-import ProjectAbout from './pages/ProjectAbout';
+import { lazy, Suspense } from 'react';
+import { Navigate, Route, Routes } from 'react-router-dom';
+import SiteLayout from './site/SiteLayout';
+import Home from './site/Home';
+import HowItWorks from './site/HowItWorks';
+import Tools from './site/Tools';
+import ApiReference from './site/ApiReference';
+import Setup from './site/Setup';
+import About from './site/About';
+import NotFound from './site/NotFound';
 
-const App = () => {
-  return (
-    <Routes>
-      {/* Public landing page */}
-      <Route path="/" element={<Home />} />
-
-      {/* All dashboard routes require GitHub auth */}
-      <Route
-        element={
-          <ProtectedRoute>
-            <Layout />
-          </ProtectedRoute>
-        }
-      >
-        <Route path="/dashboard"   element={<DashboardHome />} />
-        <Route path="/about"       element={<ProjectAbout />} />
-        <Route path="/search"      element={<Search />} />
-        <Route path="/debug"       element={<Debug />} />
-        <Route path="/diff"        element={<Diff />} />
-        <Route path="/deps"        element={<Deps />} />
-        <Route path="/architecture" element={<Architecture />} />
-        <Route path="/onboard"     element={<Onboarding />} />
-        <Route path="/security"    element={<Security />} />
-        <Route path="/tests"       element={<Tests />} />
-        <Route path="/review"      element={<Review />} />
-        <Route path="/nl-query"    element={<NLQuery />} />
-        <Route path="/pair"        element={<PairProgrammer />} />
-        <Route path="/adr"         element={<ADR />} />
-        <Route path="/commits"     element={<Commits />} />
-        <Route path="/timemachine" element={<Timemachine />} />
-        <Route path="/trends"      element={<Trends />} />
-        <Route path="*"            element={<div style={{padding:'2rem',textAlign:'center'}}>Feature Coming Soon!</div>} />
-      </Route>
-    </Routes>
-  );
+const AppLayout = lazy(() => import('./app/AppLayout'));
+const page = (load) => lazy(load);
+const PAGES = {
+  search: page(() => import('./app/pages/Search')),
+  ask: page(() => import('./app/pages/Ask')),
+  query: page(() => import('./app/pages/Query')),
+  onboarding: page(() => import('./app/pages/Onboarding')),
+  architecture: page(() => import('./app/pages/Architecture')),
+  decisions: page(() => import('./app/pages/Decisions')),
+  'time-machine': page(() => import('./app/pages/TimeMachine')),
+  trends: page(() => import('./app/pages/Trends')),
+  security: page(() => import('./app/pages/Security')),
+  review: page(() => import('./app/pages/Review')),
+  dependencies: page(() => import('./app/pages/Dependencies')),
+  diff: page(() => import('./app/pages/Diff')),
+  debug: page(() => import('./app/pages/Debug')),
+  pair: page(() => import('./app/pages/Pair')),
+  tests: page(() => import('./app/pages/Tests')),
+  commits: page(() => import('./app/pages/Commits')),
 };
+const Overview = page(() => import('./app/pages/Overview'));
 
-export default App;
+export default function App() {
+  return (
+    <Suspense fallback={null}>
+      <Routes>
+        <Route element={<SiteLayout />}>
+          <Route index element={<Home />} />
+          <Route path="how-it-works" element={<HowItWorks />} />
+          <Route path="tools" element={<Tools />} />
+          <Route path="api" element={<ApiReference />} />
+          <Route path="setup" element={<Setup />} />
+          <Route path="about" element={<About />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+        <Route path="app" element={<AppLayout />}>
+          <Route index element={<Overview />} />
+          {Object.entries(PAGES).map(([slug, Page]) => <Route key={slug} path={slug} element={<Page />} />)}
+          <Route path="*" element={<Navigate to="/app" replace />} />
+        </Route>
+      </Routes>
+    </Suspense>
+  );
+}
