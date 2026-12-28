@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, HTTPException
 
+from access import require_source
 from ai_client import ai
 from database_client import db
 from models.schemas import SecurityFinding, SecurityScanRequest, SecurityScanResponse
@@ -244,6 +245,7 @@ async def security_scan(request: SecurityScanRequest):
     )
 
     all_findings: List[SecurityFinding] = []
+    files_scanned = 1
 
     if request.code:
         # Scan a single snippet
@@ -262,13 +264,15 @@ async def security_scan(request: SecurityScanRequest):
         if repo is None:
             raise HTTPException(status_code=404, detail=f"Repository {request.repo_id} not found.")
 
+        require_source(repo)
         repo_path = repo.get("repo_path", "")
 
         # Walk and scan all files (in executor — blocking I/O)
         loop = asyncio.get_event_loop()
 
-        def _scan_all() -> List[SecurityFinding]:
+        def _scan_all() -> tuple[List[SecurityFinding], int]:
             results: List[SecurityFinding] = []
+            scanned = 0
             for abs_path, rel_path, language in CodeParser.walk_repo(
                 repo_path, max_file_size_kb=300
             ):
@@ -277,12 +281,18 @@ async def security_scan(request: SecurityScanRequest):
                     continue
                 file_findings = _scan_content(content, rel_path, language)
                 results.extend(file_findings)
-            return results
+                scanned += 1
+            return results, scanned
 
         try:
-            all_findings = await loop.run_in_executor(None, _scan_all)
+            all_findings, files_scanned = await loop.run_in_executor(None, _scan_all)
         except Exception as exc:
             raise HTTPException(status_code=500, detail=f"Scan failed: {exc}")
+        if files_scanned == 0:
+            raise HTTPException(
+                status_code=422,
+                detail="This repository has no source files the scanner can read, so nothing was checked.",
+            )
 
         # Save scan to DB
         risk_score = _compute_risk_score(all_findings)
@@ -328,6 +338,7 @@ async def security_scan(request: SecurityScanRequest):
         repo_id=request.repo_id or "",
         findings=all_findings[:50],
         total_findings=len(all_findings),
+        files_scanned=files_scanned,
         risk_score=risk_score,
         ai_summary=ai_summary,
     )

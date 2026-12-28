@@ -196,6 +196,17 @@ class CodeParser:
             return None
         return EXTENSION_TO_LANGUAGE.get(suffix)
 
+    @staticmethod
+    def resolve(repo_path: str, file_path: str) -> Optional[str]:
+        """Absolute path of a file in the repo, or None if it (or its link target) lies outside."""
+        root = os.path.realpath(repo_path)
+        target = os.path.realpath(os.path.join(root, file_path))
+        try:
+            inside = os.path.commonpath([root, target]) == root
+        except ValueError:  # different drives on Windows
+            inside = False
+        return target if inside else None
+
     # ── File walking ──────────────────────────────────────────────────────────
 
     @staticmethod
@@ -219,6 +230,10 @@ class CodeParser:
             for filename in filenames:
                 abs_path = os.path.join(dirpath, filename)
                 rel_path = os.path.relpath(abs_path, repo_path)
+
+                # A link in a cloned repo could point at any file on the server
+                if os.path.islink(abs_path) and CodeParser.resolve(repo_path, rel_path) is None:
+                    continue
 
                 # Skip by extension
                 suffix = Path(filename).suffix.lower()

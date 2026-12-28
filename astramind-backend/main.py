@@ -28,7 +28,7 @@ if not os.environ.get("GIT_PYTHON_GIT_EXECUTABLE"):
 logging.getLogger("chromadb.telemetry.product.posthog").setLevel(logging.CRITICAL)
 logging.getLogger("chromadb.telemetry").setLevel(logging.CRITICAL)
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -36,6 +36,7 @@ from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
+from access import require_access
 from config import settings
 from database_client import db
 from vector_client import vector
@@ -168,22 +169,25 @@ app.add_middleware(SlowAPIMiddleware)
 
 PREFIX = "/api/v1"
 
-app.include_router(index.router,        prefix=PREFIX, tags=["Indexing"])
-app.include_router(search.router,       prefix=PREFIX, tags=["Search & Q&A"])
-app.include_router(debug.router,        prefix=PREFIX, tags=["Debugging"])
-app.include_router(diff.router,         prefix=PREFIX, tags=["Diff Analysis"])
-app.include_router(deps.router,         prefix=PREFIX, tags=["Dependency Radar"])
-app.include_router(architecture.router, prefix=PREFIX, tags=["Architecture Guardian"])
-app.include_router(onboard.router,      prefix=PREFIX, tags=["Onboarding Copilot"])
-app.include_router(security.router,     prefix=PREFIX, tags=["Security Sentinel"])
-app.include_router(tests.router,        prefix=PREFIX, tags=["Test Intelligence"])
-app.include_router(review.router,       prefix=PREFIX, tags=["Code Review"])
-app.include_router(timemachine.router,  prefix=PREFIX, tags=["Code Time Machine"])
-app.include_router(trends.router,       prefix=PREFIX, tags=["Quality Trends"])
-app.include_router(nl_query.router,     prefix=PREFIX, tags=["Natural Language Query"])
-app.include_router(adr.router,          prefix=PREFIX, tags=["ADR Generator"])
-app.include_router(pair.router,         prefix=PREFIX, tags=["Pair Programming"])
-app.include_router(commits.router,      prefix=PREFIX, tags=["Commit Intelligence"])
+# Every router needs a signed-in user except auth (signing in) and contact (public form).
+PRIVATE = [Depends(require_access)]
+
+app.include_router(index.router,        prefix=PREFIX, tags=["Indexing"], dependencies=PRIVATE)
+app.include_router(search.router,       prefix=PREFIX, tags=["Search & Q&A"], dependencies=PRIVATE)
+app.include_router(debug.router,        prefix=PREFIX, tags=["Debugging"], dependencies=PRIVATE)
+app.include_router(diff.router,         prefix=PREFIX, tags=["Diff Analysis"], dependencies=PRIVATE)
+app.include_router(deps.router,         prefix=PREFIX, tags=["Dependency Radar"], dependencies=PRIVATE)
+app.include_router(architecture.router, prefix=PREFIX, tags=["Architecture Guardian"], dependencies=PRIVATE)
+app.include_router(onboard.router,      prefix=PREFIX, tags=["Onboarding Copilot"], dependencies=PRIVATE)
+app.include_router(security.router,     prefix=PREFIX, tags=["Security Sentinel"], dependencies=PRIVATE)
+app.include_router(tests.router,        prefix=PREFIX, tags=["Test Intelligence"], dependencies=PRIVATE)
+app.include_router(review.router,       prefix=PREFIX, tags=["Code Review"], dependencies=PRIVATE)
+app.include_router(timemachine.router,  prefix=PREFIX, tags=["Code Time Machine"], dependencies=PRIVATE)
+app.include_router(trends.router,       prefix=PREFIX, tags=["Quality Trends"], dependencies=PRIVATE)
+app.include_router(nl_query.router,     prefix=PREFIX, tags=["Natural Language Query"], dependencies=PRIVATE)
+app.include_router(adr.router,          prefix=PREFIX, tags=["ADR Generator"], dependencies=PRIVATE)
+app.include_router(pair.router,         prefix=PREFIX, tags=["Pair Programming"], dependencies=PRIVATE)
+app.include_router(commits.router,      prefix=PREFIX, tags=["Commit Intelligence"], dependencies=PRIVATE)
 app.include_router(contact.router,      prefix=PREFIX, tags=["Support & Contact"])
 app.include_router(auth.router,          prefix=PREFIX, tags=["Authentication"])
 

@@ -19,11 +19,12 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
+from access import COOKIE_NAME
+
 logger = logging.getLogger("astramind.routers.auth")
 
 router = APIRouter()
 
-COOKIE_NAME = "astramind_pat"
 COOKIE_MAX_AGE = 60 * 60 * 24 * 7  # 7 days
 
 

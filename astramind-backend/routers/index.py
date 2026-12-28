@@ -12,14 +12,17 @@ import asyncio
 import gc
 import logging
 import os
+import re
 import shutil
+import stat
 import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from access import has_source
 from ai_client import ai
 from cache_client import cache
 from config import settings
@@ -256,16 +259,31 @@ async def _run_indexing(repo_id: str, repo_path: str, repo_name: str, github_use
         progress["message"] = "Indexing failed. See error field."
         await cache.set_progress(repo_id, progress)
 
-    finally:
-        # ── Disk cleanup: remove cloned repo after indexing to preserve server disk space ──
-        # The raw source files are no longer needed — all intelligence lives in the vector DB.
-        cloned_path = os.path.join(settings.REPOS_STORAGE_PATH, repo_id)
-        if os.path.isdir(cloned_path):
-            try:
-                shutil.rmtree(cloned_path)
-                logger.info("[INDEX] Cleaned up cloned repo at %s", cloned_path)
-            except Exception as cleanup_exc:
-                logger.warning("[INDEX] Failed to clean up repo path %s: %s", cloned_path, cleanup_exc)
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Clone storage
+# ══════════════════════════════════════════════════════════════════════════════
+
+# Clones are kept until the repository is deleted: the security scan, time machine,
+# trends and other tools read the files and the git history, not the vectors.
+
+GITHUB_URL = re.compile(r"^https?://(?:www\.)?github\.com/([\w.-]+)/([\w.-]+?)(?:\.git)?/?$")
+
+
+def _clone_dir(repo_id: str) -> str:
+    return os.path.join(settings.REPOS_STORAGE_PATH, repo_id)
+
+
+def _remove_clone(repo_id: str) -> None:
+    """Delete a clone. Git marks its object files read-only, which stops rmtree on Windows."""
+    def _make_writable(func, path, _exc):
+        os.chmod(path, stat.S_IWRITE)
+        func(path)
+
+    path = _clone_dir(repo_id)
+    if os.path.isdir(path):
+        gc.collect()  # closes git processes left by GitPython, which lock the folder on Windows
+        shutil.rmtree(path, onerror=_make_writable)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -277,7 +295,7 @@ async def _run_indexing(repo_id: str, repo_path: str, repo_name: str, github_use
     response_model=IndexRepositoryResponse,
     summary="Start indexing a repository",
 )
-async def index_repository(request: IndexRepositoryRequest) -> IndexRepositoryResponse:
+async def index_repository(request: IndexRepositoryRequest, http: Request) -> IndexRepositoryResponse:
     """
     Kick off background indexing for a local path or GitHub URL.
     Returns immediately with a repo_id and status_url — poll the status endpoint.
@@ -296,15 +314,24 @@ async def index_repository(request: IndexRepositoryRequest) -> IndexRepositoryRe
         )
 
     repo_id = str(uuid.uuid4())
+    owner = http.state.login  # set by require_access
 
     # Determine local path
     if request.github_url:
-        dest_path = os.path.join(settings.REPOS_STORAGE_PATH, repo_id)
+        # Git also accepts local paths here, which would expose other people's clones.
+        match = GITHUB_URL.match(request.github_url.strip())
+        if not match:
+            raise HTTPException(
+                status_code=422,
+                detail="github_url must look like https://github.com/owner/repository.",
+            )
+        clone_url = f"https://github.com/{match[1]}/{match[2]}.git"
+        dest_path = _clone_dir(repo_id)
         try:
             # Clone runs in thread pool (blocking network I/O)
             loop = asyncio.get_event_loop()
             repo_path = await loop.run_in_executor(
-                None, GitAnalyzer.clone, request.github_url, dest_path
+                None, GitAnalyzer.clone, clone_url, dest_path
             )
         except Exception as exc:
             logger.error("[INDEX] Clone failed for %s: %s", request.github_url, exc)
@@ -313,12 +340,31 @@ async def index_repository(request: IndexRepositoryRequest) -> IndexRepositoryRe
                 detail=f"Failed to clone repository: {exc}",
             )
     else:
+        if not settings.local_repos_allowed:
+            raise HTTPException(
+                status_code=403,
+                detail="This server does not index local folders. Use a GitHub address instead.",
+            )
         repo_path = request.repo_path
+        if CodeParser.resolve(settings.REPOS_STORAGE_PATH, os.path.abspath(repo_path)):
+            raise HTTPException(status_code=403, detail="That folder holds the server's own clones.")
         if not os.path.isdir(repo_path):
             raise HTTPException(
                 status_code=404,
                 detail=f"repo_path does not exist or is not a directory: {repo_path}",
             )
+
+    # Record the owner before the job starts, so progress can be checked against it.
+    try:
+        await db.save_repository({
+            "id": repo_id,
+            "name": request.repo_name,
+            "repo_path": repo_path,
+            "github_user": owner,
+        })
+    except Exception as exc:
+        _remove_clone(repo_id)
+        raise HTTPException(status_code=500, detail=f"Database error: {exc}")
 
     # Set initial progress before launching task
     await cache.set_progress(
@@ -336,7 +382,7 @@ async def index_repository(request: IndexRepositoryRequest) -> IndexRepositoryRe
 
     # Launch background indexing (non-blocking)
     asyncio.create_task(
-        _run_indexing(repo_id, repo_path, request.repo_name, getattr(request, 'github_user', None))
+        _run_indexing(repo_id, repo_path, request.repo_name, owner)
     )
 
     logger.info("[INDEX] Job launched: repo_id=%s", repo_id)
@@ -377,13 +423,15 @@ async def get_index_status(repo_id: str) -> IndexStatusResponse:
 
 @router.get(
     "/index/repositories",
-    summary="List indexed repositories (filtered by github_user if provided)",
+    summary="List the repositories you have indexed",
 )
-async def list_repositories(github_user: Optional[str] = Query(default=None)):
-    """Return repository records. Pass ?github_user=login to filter by account."""
-    logger.info("[INDEX] Listing repositories for github_user=%s", github_user)
+async def list_repositories(http: Request):
+    """Return the signed-in user's repositories. files_available is False if the source is gone."""
+    logger.info("[INDEX] Listing repositories for github_user=%s", http.state.login)
     try:
-        repos = await db.list_repositories(github_user=github_user)
+        repos = await db.list_repositories(github_user=http.state.login)
+        for repo in repos:
+            repo["files_available"] = has_source(repo)
         return {"repositories": repos, "total": len(repos)}
     except Exception as exc:
         logger.error("[INDEX] list_repositories failed: %s", exc)
@@ -401,7 +449,7 @@ async def get_repository(repo_id: str):
         repo = await db.get_repository(repo_id)
         if repo is None:
             raise HTTPException(status_code=404, detail=f"Repository {repo_id} not found.")
-        return repo
+        return {**repo, "files_available": has_source(repo)}
     except HTTPException:
         raise
     except Exception as exc:
@@ -428,18 +476,11 @@ async def delete_repository(repo_id: str):
     except Exception as exc:
         errors.append(f"Vector deletion failed: {exc}")
 
-    # 2. Delete cloned repo directory if it lives in our REPOS_STORAGE_PATH
-    repo_info = await db.get_repository(repo_id)
-    if repo_info:
-        repo_path = repo_info.get("repo_path", "")
-        storage_base = os.path.abspath(settings.REPOS_STORAGE_PATH)
-        abs_repo_path = os.path.abspath(repo_path)
-        if abs_repo_path.startswith(storage_base) and os.path.isdir(abs_repo_path):
-            import shutil
-            try:
-                shutil.rmtree(abs_repo_path, ignore_errors=True)
-            except Exception as exc:
-                errors.append(f"Directory deletion failed: {exc}")
+    # 2. Delete the clone, if there is one. Local folders are never touched.
+    try:
+        await asyncio.get_event_loop().run_in_executor(None, _remove_clone, repo_id)
+    except OSError as exc:
+        errors.append(f"Directory deletion failed: {exc}")
 
     # 3. Delete from cache
     try:

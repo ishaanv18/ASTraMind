@@ -24,6 +24,7 @@ from sqlalchemy import (
     String,
     Text,
     event,
+    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
@@ -287,11 +288,13 @@ class DatabaseClient:
                 await session.delete(repo)
                 await session.commit()
 
-    async def list_repositories(self, github_user: Optional[str] = None) -> List[Dict[str, Any]]:
+    async def list_repositories(self, github_user: str) -> List[Dict[str, Any]]:
         async with self.AsyncSessionLocal() as session:
-            stmt = select(Repository).order_by(Repository.created_at.desc())
-            if github_user:
-                stmt = stmt.where(Repository.github_user == github_user)
+            stmt = (
+                select(Repository)
+                .where(func.lower(Repository.github_user) == github_user.lower())
+                .order_by(Repository.created_at.desc())
+            )
             result = await session.execute(stmt)
             repos = result.scalars().all()
             return [self._row_to_dict(r) for r in repos]

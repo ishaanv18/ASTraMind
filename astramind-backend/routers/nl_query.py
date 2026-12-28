@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException
 
+from access import require_source
 from ai_client import ai
 from config import settings
 from database_client import db
@@ -289,6 +290,8 @@ async def nl_query(request: NLQueryRequest) -> NLQueryResponse:
         logger.warning("[NL_QUERY] Embedding failed: %s", exc)
 
     # Step 2: Execute search
+    if intent_type in ("structural", "pattern"):
+        require_source(repo)
     results: List[NLQueryResultItem] = []
 
     if intent_type == "structural":

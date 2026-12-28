@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
+from access import require_source
 from ai_client import ai, sse_generator
 from database_client import db
 from models.schemas import TimeMachineRequest, TimeMachineResponse
@@ -276,6 +277,7 @@ async def timemachine_query(request: TimeMachineRequest):
     if repo is None:
         raise HTTPException(status_code=404, detail=f"Repository {request.repo_id} not found.")
 
+    require_source(repo)
     repo_path = repo.get("repo_path", "")
     snapshot_collection = f"snapshot_{request.repo_id}_{request.as_of_date.replace('-', '')}"
     current_collection = f"repo_{request.repo_id}"

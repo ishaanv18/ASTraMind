@@ -6,7 +6,7 @@ Switching between dev and prod is done entirely via AI_ENV and DB_ENV.
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field
-from typing import List
+from typing import List, Optional
 import os
 
 
@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     # ── Application Settings ──────────────────────────────────────────────────
     REPOS_STORAGE_PATH: str = Field(default="./repos")
     MAX_FILE_SIZE_KB: int = Field(default=500)
+    ALLOW_LOCAL_REPOS: Optional[bool] = Field(
+        default=None,
+        description="Allow indexing folders on this machine. Unset = only when AI_ENV and DB_ENV are both development",
+    )
     ALLOWED_ORIGINS: str = Field(default="http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173")
     PORT: int = Field(default=8000)
     APP_VERSION: str = Field(default="1.0.0")
@@ -60,6 +64,13 @@ class Settings(BaseSettings):
     @property
     def is_prod(self) -> bool:
         return self.AI_ENV.lower() == "production"
+
+    @property
+    def local_repos_allowed(self) -> bool:
+        """Anyone who can sign in could read the server's disk this way, so it is off on deployed servers."""
+        if self.ALLOW_LOCAL_REPOS is not None:
+            return self.ALLOW_LOCAL_REPOS
+        return not (self.is_prod or self.db_is_prod)
 
     @property
     def db_is_dev(self) -> bool:

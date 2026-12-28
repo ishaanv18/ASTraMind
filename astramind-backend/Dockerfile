@@ -31,7 +31,7 @@ COPY . .
 # This prevents data loss on container redeploy.
 #   /data/astramind.db       → SQLite database (repos, sessions, metadata)
 #   /data/chromadb_data/     → ChromaDB vector embeddings index
-#   /data/repos/             → Temp clone space (auto-cleaned after indexing)
+#   /data/repos/             → Cloned repos, kept until the user deletes them
 RUN mkdir -p /data/repos /data/chromadb_data
 VOLUME ["/data"]
 

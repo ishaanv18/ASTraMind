@@ -12,6 +12,7 @@ import os
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException
+from access import require_source
 from ai_client import ai
 from database_client import db
 from models.schemas import (
@@ -46,15 +47,15 @@ STALE_TEST_SYSTEM = (
 )
 
 
-async def _get_file_content_and_functions(
+def _get_file_content_and_functions(
     repo_path: str, file_path: str
 ) -> tuple[str, List[Any], str]:
     """
     Read a file from disk, detect its language, and parse all functions.
     Returns (content, functions, language).
     """
-    abs_path = os.path.join(repo_path, file_path)
-    content = CodeParser.read_file(abs_path)
+    abs_path = CodeParser.resolve(repo_path, file_path)
+    content = CodeParser.read_file(abs_path) if abs_path else None
     if content is None:
         raise FileNotFoundError(f"Cannot read file: {file_path}")
 
@@ -207,6 +208,7 @@ async def detect_stale_tests(request: StaleTestRequest) -> StaleTestResponse:
     if repo is None:
         raise HTTPException(status_code=404, detail=f"Repository {request.repo_id} not found.")
 
+    require_source(repo)
     repo_path = repo.get("repo_path", "")
     loop = asyncio.get_event_loop()
 

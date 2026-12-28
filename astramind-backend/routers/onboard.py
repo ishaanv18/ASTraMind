@@ -192,10 +192,10 @@ async def onboard_explain(request: OnboardExplainRequest):
         raise HTTPException(status_code=404, detail=f"Repository {request.repo_id} not found.")
 
     repo_path = repo.get("repo_path", "")
-    abs_path = os.path.join(repo_path, request.file_path)
+    abs_path = CodeParser.resolve(repo_path, request.file_path)
 
     # Read file content
-    content = CodeParser.read_file(abs_path)
+    content = CodeParser.read_file(abs_path) if abs_path else None
     if content is None:
         raise HTTPException(
             status_code=404,

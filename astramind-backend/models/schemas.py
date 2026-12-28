@@ -34,7 +34,6 @@ class IndexRepositoryRequest(BaseModel):
     repo_path: Optional[str] = Field(None, description="Absolute local path to a repository")
     github_url: Optional[str] = Field(None, description="GitHub URL to clone and index")
     repo_name: str = Field(..., description="Human-readable repository name")
-    github_user: Optional[str] = Field(None, description="GitHub login of the user performing the index")
 
 
 class IndexRepositoryResponse(BaseModel):
@@ -139,6 +138,7 @@ class DependencyInfo(BaseModel):
     license: Optional[str] = None
     last_release_date: Optional[str] = None
     cves: List[Dict[str, Any]] = Field(default_factory=list)
+    cves_checked: bool = True  # False when OSV.dev could not be asked, so an empty list means nothing
     days_since_release: Optional[int] = None
 
 
@@ -197,6 +197,7 @@ class SecurityScanResponse(BaseModel):
     findings: List[SecurityFinding]
     risk_score: int
     total_findings: int
+    files_scanned: int = 0
     ai_summary: Optional[str] = None
 
 

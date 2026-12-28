@@ -11,6 +11,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException
+from access import require_source
 from ai_client import ai
 from database_client import db
 from models.schemas import ArchitectureCheckRequest
@@ -242,6 +243,7 @@ async def detect_patterns(repo_id: str):
     if repo is None:
         raise HTTPException(status_code=404, detail=f"Repository {repo_id} not found.")
 
+    require_source(repo)  # detecting on no files would wipe the stored patterns
     repo_path = repo.get("repo_path", "")
     try:
         patterns = await _detect_and_save_patterns(repo_id, repo_path)

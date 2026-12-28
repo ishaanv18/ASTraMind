@@ -14,6 +14,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException
 
+from access import require_source
 from ai_client import ai
 from database_client import db
 from models.schemas import (
@@ -273,6 +274,7 @@ async def analyse_commit_history(
     if repo is None:
         raise HTTPException(status_code=404, detail=f"Repository {request.repo_id} not found.")
 
+    require_source(repo)
     repo_path = repo.get("repo_path", "")
     loop = asyncio.get_event_loop()
 
